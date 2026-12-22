@@ -1,7 +1,7 @@
 # Arihant Medicos — phone app
 
 Installable web app (PWA) for Arihant Medicos. It shows the business data that the **Arihant ERP** (repository
-`chinmaydaklia/am`) emails to the Arihant Gmail account after each FAWin sync (10 AM, 2 PM, 8 PM).
+`chinmaydaklia/am`) emails to the Arihant Gmail account after each FAWin sync (10 AM, 2 PM, 8 PM, 10 PM).
 
 * Signs in to that Gmail account **read-only** (Google sign-in, scope `gmail.readonly`), opens the newest
   `[ARIHANT-ERP]` email and unlocks its attached data file with the **phone data password**

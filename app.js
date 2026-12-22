@@ -234,7 +234,9 @@ function home() {
   }
   if (mtd && mcol / mtd < 0.7) ins.push(`Collections this month are only <b>${Math.round(mcol / mtd * 100)}%</b> of sales — <a href="#/collect?tab=follow">follow-up list</a>`);
   if (over90 > 0.5) ins.push(`<a href="#/due?age=90%2B"><b>${short(over90)}</b></a> is due for more than 90 days`);
+  const rf = d.rf?.counts;
   frame('Arihant Medicos', `
+    ${rf && (rf.red || rf.amber) ? `<a class="alert ${rf.red ? 'r' : ''}" href="#/flags" style="display:block;text-decoration:none">🚩 Red flags: <b>${rf.red} red</b> · ${rf.amber} amber — tap to see</a>` : ''}
     ${runs.some(r => r.status !== 'ok') ? `<div class="alert r">⚠ A FAWin sync failed today: ${esc(runs.filter(r => r.status !== 'ok').map(r => String(r.started_at).slice(11, 16) + ' ' + (r.error || '')).join('; ').slice(0, 200))}</div>` : ''}
     ${ck && !ck.matched ? `<div class="alert r">⚠ Outstanding differs from FAWin: ERP ${money(ck.erp_receivable)} vs FAWin ${money(ck.fawin_receivable)}</div>` : ''}
     <div class="card"><h3>Today <span>${dmy(t)}</span></h3><div class="kpis">
@@ -486,6 +488,11 @@ function dueMessage(p, bills) {
     '', '━━━━━━━━━━━━', `*Total Due : ${money(total)}*`, '', 'Kindly arrange the payment. Please ignore if already paid.', `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
 }
 const waLink = (p, text) => `https://wa.me/${p.wa || ''}?text=${encodeURIComponent(text)}`;
+// last paid: [date, amount, how, who, 1 = entered in AM, not in FAWin yet] — FAWin receipts and AM entries together
+function lastPaidTag(l) {
+  const days = daysBetween(l[0], S.data.today);
+  return `<span class="tag ${l[4] ? 'a' : ''}">last paid ${short(l[1])} · ${dmy(l[0])} (${days <= 0 ? 'today' : days + ' days'})${l[2] ? ' · ' + esc(l[2]) : ''}${l[3] ? ' · ' + esc(l[3]) : ''}${l[4] ? ' · not in FAWin yet' : ''}</span>`;
+}
 function party(id, q) {
   const I = S.idx, p = I.p.get(Number(id));
   if (!p) return frame('Party', '<div class="alert r">Party not found in this data</div>', '#/parties');
@@ -493,7 +500,7 @@ function party(id, q) {
   const tab = q.tab || 'due';
   frame(p.name, `<div class="card"><div class="big">${esc(p.name)}</div><div class="muted">${esc([p.code, p.track, p.city].filter(Boolean).join(' · '))}</div>
       <div style="margin:6px 0">${p.mobile ? `📞 <a href="tel:${esc(p.mobile)}">${esc(p.mobile)}</a>` : '<span class="muted">no phone</span>'}${p.gstin ? ` · GSTIN ${esc(p.gstin)}` : ''}${p.cd ? ` · ${p.cd} days credit` : ''}${p.cl ? ` · limit ${short(p.cl)}` : ''}</div>
-      <div>${p.abc ? `<span class="tag b">Sales ${esc(p.abc)}</span> ` : ''}${p.pc ? `<span class="tag ${p.pc === 'Risky' ? 'r' : p.pc === 'Slow' ? 'a' : 'g'}">${esc(p.pc)} payer</span> ` : ''}${p.lb ? `<span class="tag">last bill ${dmy(p.lb)}</span> ` : ''}${p.lr ? `<span class="tag">last payment ${dmy(p.lr)}</span>` : ''}</div>
+      <div>${p.abc ? `<span class="tag b">Sales ${esc(p.abc)}</span> ` : ''}${p.pc ? `<span class="tag ${p.pc === 'Risky' ? 'r' : p.pc === 'Slow' ? 'a' : 'g'}">${esc(p.pc)} payer</span> ` : ''}${p.lb ? `<span class="tag">last bill ${dmy(p.lb)}</span> ` : ''}${p.lp ? lastPaidTag(p.lp) : p.lr ? `<span class="tag">last payment ${dmy(p.lr)}</span>` : ''}</div>
       <div class="kpis" style="margin-top:8px">${kpi('Due (sales bills)', money(p.due), `${open.length} bills`, 'r')}${p.pay > 0.5 || openP.length ? kpi('Purchase bills open', money(p.pay), `${openP.length} bills`, 'a') : ''}</div>
       ${open.length ? `<div class="actions" style="margin-top:8px"><a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p, dueMessage(p, open)))}">📲 Send due list on WhatsApp</a>${p.wa ? '' : '<span class="muted small">no WhatsApp number in the ERP: WhatsApp will ask whom to send to</span>'}</div>` : ''}</div>
     <div class="tabs">${[['due', 'Due bills'], ['ledger', 'Ledger'], ['bills', 'Bills'], ['prod', 'Products'], ['rec', 'Payments'], ...(p.s || openP.length ? [['pur', 'Purchases']] : [])].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="card" data-body></div>`, '#/parties');
@@ -749,19 +756,24 @@ function collect(q) {
   }
   if (tab === 'track') {
     // cash brought in by a track as one amount (entered in the ERP); FAWin's party-wise cash receipts are allotted to it
-    const rows = d.track_cash || [];
+    const kf = q.k === 'track' || q.k === 'shop' ? q.k : '';
+    const allRows = (d.track_cash || []), rows = allRows.filter(c => !kf || (c.k || 'track') === kf);
+    const kt = k => sum(allRows.filter(c => (c.k || 'track') === k && c.st !== 'cancelled'), c => c.a);
     const sus = sum(rows.filter(c => c.st !== 'cancelled'), c => c.sus);
     const ST = { matched: ['g', '✔ matched'], short: ['a', 'short'], over: ['r', 'over'], waiting: ['', 'waiting for FAWin'] };
     frame('Collection', `${tabsHtml(T, tab)}<div class="kpis" style="margin-bottom:8px">${kpi('Still in suspense', short(sus), 'cash received, not yet found in FAWin receipts', Math.abs(sus) > 1 ? 'r' : 'g')}${kpi('Collections (60 days)', num(rows.length), `${rows.filter(c => c.st !== 'matched').length} not matched`)}</div>
-      <div class="card"><div class="list">${rows.map(c => `<div class="row"><span class="m"><b>${esc(c.t)}</b><small>${dmy(c.d)}${c.by ? ' · ' + esc(c.by) : ''} · ${short(c.a)} received · ${short(c.got)} in ${c.n} FAWin receipts</small></span><span class="r"><span class="tag ${ST[c.st]?.[0] || ''}">${ST[c.st]?.[1] || esc(c.st)}</span><div class="small ${Math.abs(c.sus) > 1 ? 'red' : 'muted'}">${Math.abs(c.sus) > 1 ? (c.sus > 0 ? short(c.sus) + ' to find' : short(-c.sus) + ' over') : ''}</div></span></div>`).join('') || '<div class="muted">No track cash collections in the last 60 days</div>'}</div></div>
-      <div class="muted small" style="margin:6px 2px">Entered in the ERP (Cash & bank → Track cash). Party receipts of the track's parties entered in FAWin within 2 days are matched to it after each sync.</div>`, '#/collect');
+      ${allRows.some(c => c.k) ? `<div class="tabs" style="margin-bottom:8px">${[['', 'All'], ['track', `Track cash ${short(kt('track'))}`], ['shop', `Sales receipt ${short(kt('shop'))}`]].map(([k, l]) => `<button data-kf="${k}" class="${kf === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+      <div class="card"><div class="list">${rows.map(c => `<div class="row"><span class="m"><b>${esc(c.t)}</b><small>${c.k === 'shop' ? '<span class="tag">sales receipt</span> ' : ''}${dmy(c.d)}${c.by ? ' · ' + esc(c.by) : ''} · ${short(c.a)} received · ${short(c.got)} in ${c.n} FAWin receipts</small></span><span class="r"><span class="tag ${ST[c.st]?.[0] || ''}">${ST[c.st]?.[1] || esc(c.st)}</span><div class="small ${Math.abs(c.sus) > 1 ? 'red' : 'muted'}">${Math.abs(c.sus) > 1 ? (c.sus > 0 ? short(c.sus) + ' to find' : short(-c.sus) + ' over') : ''}</div></span></div>`).join('') || '<div class="muted">No track cash collections in the last 60 days</div>'}</div></div>
+      <div class="muted small" style="margin:6px 2px">Entered in the ERP (Cash & bank → Track cash). Track cash: 2 or more parties of a track on one day. Sales receipt: one party paying directly. FAWin receipts within 5 days are matched to it after each sync.</div>`, '#/collect');
+    document.querySelectorAll('[data-kf]').forEach(b => (b.onclick = () => { location.hash = `#/collect?tab=track${b.dataset.kf ? '&k=' + b.dataset.kf : ''}`; }));
     return wireTabs('#/collect');
   }
   // follow-up: parties with dues who have not paid for a while
   const gap = Number(q.gap || 30);
-  const rows = d.parties.filter(p => p.c && p.due > 0.5 && (!p.lr || daysBetween(p.lr, d.today) >= gap)).map(p => {
+  const paidOn = p => [p.lr, p.lp?.[0]].filter(Boolean).sort().pop() || ''; // FAWin receipt or a payment entered in AM
+  const rows = d.parties.filter(p => p.c && p.due > 0.5 && (!paidOn(p) || daysBetween(paidOn(p), d.today) >= gap)).map(p => {
     const open = (I.open.get(p.id) || []).filter(o => o.k === 's');
-    return { p, open, oldest: Math.max(0, ...open.map(o => o.age)), since: p.lr ? daysBetween(p.lr, d.today) : null };
+    return { p, open, oldest: Math.max(0, ...open.map(o => o.age)), since: paidOn(p) ? daysBetween(paidOn(p), d.today) : null };
   }).sort((a, b) => b.p.due - a.p.due);
   const tr = [...new Set(rows.map(r => r.p.track).filter(Boolean))].sort();
   frame('Collection', `${tabsHtml(T, tab)}<div class="chips">${[15, 30, 45, 60, 90].map(x => `<a class="chip ${gap === x ? 'on' : ''}" href="#/collect?tab=follow&gap=${x}${q.track ? '&track=' + encodeURIComponent(q.track) : ''}">No payment ${x}+ days</a>`).join('')}</div>
@@ -1091,8 +1103,21 @@ function chequePage(q) {
     <small style="display:block">${[c.b, c.c].filter(Boolean).map(esc).join(' · ')}${c.by ? `${c.b || c.c ? ' · ' : ''}by ${esc(c.by)}` : ''}${c.r ? ` on ${dmy(c.r)}` : ''}${c.dd ? ` · deposited ${dmy(c.dd)}${c.ac ? ' in ' + esc(c.ac) : ''}` : ''}${c.cd ? ' · cleared ' + dmy(c.cd) : ''}${c.rd ? ` · <span class="red">returned ${dmy(c.rd)}${c.why ? ' — ' + esc(c.why) : ''}</span>` : ''}</small></span>
     <span class="r"><b class="${kind(c) === 'returned' ? 'red' : ''}">${money(c.a)}</b></span></div>`, 50);
 }
+// red flags from AM (owner): read-only here — they are explained on the shop PC (Cash → Red flags)
+function flagsPage(q) {
+  const d = S.data;
+  if (!d.rf) return frame('Red flags', '<div class="alert b small">🚩 Red flags come with the next data email of the updated AM — tap ⟳ after it arrives.</div>', '#/more');
+  const lv = ['red', 'amber', 'routine'].includes(q.l) ? q.l : '';
+  const rows = d.rf.open.filter(f => !lv || f.level === lv), c = d.rf.counts;
+  const L = { red: ['r', '🔴 Money doesn\'t tally'], amber: ['a', '🟠 Check this week'], routine: ['', '⚪ Routine (small)'] };
+  const days = [...new Set(rows.map(f => f.day))];
+  frame('Red flags', `<div class="tabs" style="margin-bottom:8px">${[['', `All ${c.red + c.amber + c.routine}`], ['red', `🔴 ${c.red}`], ['amber', `🟠 ${c.amber}`], ['routine', `⚪ ${c.routine}`]].map(([k, l]) => `<button data-l="${k}" class="${lv === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${days.map(day => `<div class="card"><h3>${dmy(day)}</h3><div class="list">${rows.filter(f => f.day === day).map(f => `<div class="row"><span class="m"><b>${esc(f.title)}</b><small><span class="tag ${L[f.level]?.[0] || ''}">${L[f.level]?.[1] || esc(f.level)}</span> ${f.party_name ? esc(f.party_name) + ' · ' : ''}${esc(f.detail || '')}${f.causes?.length ? '<br>Look at first: ' + esc(f.causes.map(x => x.title + (x.amount ? ' ' + short(x.amount) : '')).join('; ')) : ''}</small></span><span class="r">${f.amount ? `<b>${short(f.amount)}</b>` : ''}</span></div>`).join('')}</div></div>`).join('') || '<div class="card muted">Nothing to check 👍</div>'}
+    <div class="muted small" style="margin:6px 2px">As of ${esc(String(d.generated_at || '').slice(0, 16))}. Explain each one on the shop PC: AM → Cash → Red flags.</div>`, '#/more');
+  document.querySelectorAll('[data-l]').forEach(b => (b.onclick = () => { location.hash = '#/flags' + (b.dataset.l ? '?l=' + b.dataset.l : ''); }));
+}
 function moreMenu() {
-  frame('More', `<div class="card menu">${[['#/profit', '💹 Profit (party / track / bill / day / month / product)'], ['#/collect', '💰 Collection'], ['#/stock', '💊 Stock'], ['#/parties', '👥 Parties'], ['#/tracks', '🛣 Tracks'], ['#/sales?tab=products&s=30', '💊 Product sales'], ['#/sales?tab=parties&s=30', '📉 Parties that stopped buying'], ['#/collect?tab=follow', '📞 Payment follow-up'], ['#/purchases', '📦 Purchases & payable'], ['#/order?tab=sent', '🛒 Sent purchase orders'], ['#/edits', '🕵 Changes in FAWin'], ['#/reports', '📈 Reports'], ['#/archive', '🗄 Older reports (Gmail)'], ['#/settings', '⚙ Settings']].map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</div>`, '#/more');
+  frame('More', `<div class="card menu">${[['#/flags', `🚩 Red flags${S.data.rf ? ` (${S.data.rf.counts.red} red, ${S.data.rf.counts.amber} amber)` : ''}`], ['#/profit', '💹 Profit (party / track / bill / day / month / product)'], ['#/collect', '💰 Collection'], ['#/stock', '💊 Stock'], ['#/parties', '👥 Parties'], ['#/tracks', '🛣 Tracks'], ['#/sales?tab=products&s=30', '💊 Product sales'], ['#/sales?tab=parties&s=30', '📉 Parties that stopped buying'], ['#/collect?tab=follow', '📞 Payment follow-up'], ['#/purchases', '📦 Purchases & payable'], ['#/order?tab=sent', '🛒 Sent purchase orders'], ['#/edits', '🕵 Changes in FAWin'], ['#/reports', '📈 Reports'], ['#/archive', '🗄 Older reports (Gmail)'], ['#/settings', '⚙ Settings']].map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</div>`, '#/more');
 }
 async function archive(q) {
   frame('Older reports', `<div class="filters"><input type="date" data-from value="${esc(q.from || '')}"><input type="date" data-to value="${esc(q.to || '')}"><select data-k><option value="">All</option><option value="daily" ${q.k === 'daily' ? 'selected' : ''}>Daily reports (8 PM)</option></select><button class="btn sm" data-go>Search Gmail</button></div>
@@ -1155,7 +1180,7 @@ async function openFile(f) {
 // ───────────── first run / password ─────────────
 function welcome() {
   app().innerHTML = `<div class="top"><h1>Arihant Medicos</h1></div><main><div class="center card">
-    <div class="big">Welcome</div><p class="muted">This app shows Arihant Medicos' data that the ERP emails to the Arihant Gmail account after each sync (10 AM, 2 PM, 8 PM).</p>
+    <div class="big">Welcome</div><p class="muted">This app shows Arihant Medicos' data that the ERP emails to the Arihant Gmail account after each sync (10 AM, 2 PM, 8 PM, 10 PM).</p>
     <button class="btn block" data-gmail>Sign in to Gmail and get the latest data</button><div style="height:8px"></div>
     <label class="btn ghost block">Open a data file from this phone<input type="file" accept=".amz,application/octet-stream" data-file hidden></label>
     <p class="muted small">Sign in with <b>arimedbackup@gmail.com</b>. <a href="#/settings" data-set>Settings</a></p></div></main>`;
@@ -1190,7 +1215,7 @@ function route() {
   if (m) return party(m[1], q);
   const mp = path.match(/^\/product\/(\d+)$/);
   if (mp) return product(mp[1], q);
-  ({ '/home': home, '/parties': parties, '/due': due, '/tracks': tracks, '/sales': sales, '/receipts': collect, '/collect': collect, '/order': order, '/profit': profit, '/purchases': purchases, '/stock': stock, '/edits': edits, '/reports': reports, '/more': moreMenu, '/money': moneyPage, '/archive': archive }[path] || home)(q);
+  ({ '/home': home, '/parties': parties, '/due': due, '/tracks': tracks, '/sales': sales, '/receipts': collect, '/collect': collect, '/order': order, '/profit': profit, '/purchases': purchases, '/stock': stock, '/edits': edits, '/reports': reports, '/more': moreMenu, '/flags': flagsPage, '/money': moneyPage, '/archive': archive }[path] || home)(q);
 }
 async function start() {
   const file = ls.get(LS.file);
