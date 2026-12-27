@@ -1112,7 +1112,7 @@ function handinPage(q) {
   const d = S.data, all = d.hi;
   const tabs = tabsHtml(MONEY_TABS, 'hi');
   if (!all) { frame('Cash & bank', `${tabs}<div class="alert b">Salesman hand-ins come with the next data email from the updated AM — tap ⟳ after it arrives.</div>`, '#/money'); wireTabs('#/money'); return; }
-  const is = { all: () => true, short: h => h.df != null && h.df <= -1, extra: h => h.df != null && h.df >= 1, wait: h => h.w, ed: h => h.ed };
+  const is = { all: () => true, short: h => h.df != null && h.df <= -1, extra: h => h.df != null && h.df >= 1, wait: h => h.wn, ed: h => h.ed };
   const men = [...new Set(all.map(h => h.s))].sort();
   const sm = men.includes(q.s) ? q.s : '';
   const mine = all.filter(h => !sm || h.s === sm);
@@ -1121,7 +1121,7 @@ function handinPage(q) {
   const g = k => mine.filter(is[k]);
   const link = (k, v) => `#/money?tab=hi&f=${k === 'f' ? v : f}${(k === 's' ? v : sm) ? '&s=' + encodeURIComponent(k === 's' ? v : sm) : ''}`;
   frame('Cash & bank', `${tabs}
-    <div class="kpis" style="margin-bottom:8px">${kpi('Short', short(-sum(g('short'), h => h.df)), `${g('short').length} day${g('short').length === 1 ? '' : 's'}`, g('short').length ? 'r' : '')}${kpi('Extra', short(sum(g('extra'), h => h.df)), `${g('extra').length} day${g('extra').length === 1 ? '' : 's'}`, g('extra').length ? 'g' : '')}${kpi('Not received', short(sum(g('wait'), h => h.w)), `${g('wait').length} waiting`, g('wait').length ? 'r' : '')}${kpi('Corrected', g('ed').length, 'after received', 'b')}</div>
+    <div class="kpis" style="margin-bottom:8px">${kpi('Short', short(-sum(g('short'), h => h.df)), `${g('short').length} day${g('short').length === 1 ? '' : 's'}`, g('short').length ? 'r' : '')}${kpi('Extra', short(sum(g('extra'), h => h.df)), `${g('extra').length} day${g('extra').length === 1 ? '' : 's'} · to check`, '')}${kpi('Not received', short(sum(g('wait'), h => h.w || 0)), `${g('wait').length} waiting`, g('wait').length ? 'r' : '')}${kpi('Corrected', g('ed').length, 'after received', 'b')}</div>
     ${men.length > 1 ? `<div class="chips"><a class="chip ${sm ? '' : 'on'}" href="${link('s', '')}">All salesmen</a>${men.map(m => `<a class="chip ${sm === m ? 'on' : ''}" href="${link('s', m)}">${esc(m)}</a>`).join('')}</div>` : ''}
     <div class="chips">${Object.entries(HI_F).map(([k, l]) => `<a class="chip ${f === k ? 'on' : ''}" href="${link('f', k)}">${l} <span class="muted">${g(k).length}</span></a>`).join('')}</div>
     <div class="card"><h3><span>Last 30 days</span><span>newest first</span></h3><div class="list" data-list></div></div>
@@ -1130,11 +1130,11 @@ function handinPage(q) {
   const L = $('[data-list]');
   if (!rows.length) { L.innerHTML = '<div class="muted">No hand-ins</div>'; return; }
   more(L, rows, h => {
-    const diff = h.df == null ? '' : Math.abs(h.df) < 1 ? '<small class="green" style="display:block">tallies ✔</small>' : `<small class="${h.df < 0 ? 'red' : 'green'}" style="display:block"><b>${h.df < 0 ? 'short' : 'extra'} ${money(Math.abs(h.df))}</b></small>`;
+    const diff = h.df == null ? '' : Math.abs(h.df) < 1 ? '<small class="green" style="display:block">tallies ✔</small>' : `<small class="${h.df < 0 ? 'red' : 'amber'}" style="display:block"><b>${h.df < 0 ? 'short' : 'extra'} ${money(Math.abs(h.df))}</b></small>`;
     return `<div class="row"><span class="m"><b>${esc(h.s)}</b> <span class="muted">${dmy(h.d)}</span>
       ${h.at ? `<small style="display:block">Receipts ${money(h.r)} (${h.n})${h.x ? ` − spent ${money(h.x)}` : ''}${h.ch ? ` + change back ${money(h.ch)}` : ''} = expected <b>${money(h.e)}</b></small>
       <small style="display:block">Received by ${esc(h.by || '?')} · ${when(h.at)}${h.ed ? ` · <b class="amber">✎ corrected${h.ed > 1 ? ' ' + h.ed + '×' : ''}</b>` : ''}</small>` : ''}
-      ${h.w ? `<small class="red" style="display:block">⏳ ${money(h.w)} handed in, not received yet</small>` : ''}</span>
+      ${h.wn ? `<small class="red" style="display:block">⏳ Not received yet: ${[h.w ? `cash ${money(h.w)}` : '', h.wx ? `spent ${money(h.wx)}` : ''].filter(Boolean).join(' · ')} (${h.wn} entr${h.wn === 1 ? 'y' : 'ies'})</small>` : ''}</span>
       <span class="r">${h.c != null ? `<b>${money(h.c)}</b><small class="muted" style="display:block">counted</small>${diff}` : h.at ? '<small class="muted">not counted</small>' : '<b class="red">waiting</b>'}</span></div>`;
   }, 50);
 }
