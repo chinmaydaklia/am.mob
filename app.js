@@ -1049,9 +1049,11 @@ function reports() {
 // ───────────── cash book and bank book (this FY, as AM shows them) ─────────────
 // a day, or the whole month of that day; opening = the FY opening + every entry before; an AM bank entry matched with
 // FAWin is counted once (AM leaves it out of the bank book, as on the PC)
+const MONEY_TABS = [['cash', '💵 Cash'], ['bank', '🏦 Bank'], ['chq', '🧾 Cheques'], ['hi', '🧑‍💼 Hand-in']];
 function moneyPage(q) {
   const d = S.data, M = d.money;
   if (q.tab === 'chq') return chequePage(q);
+  if (q.tab === 'hi') return handinPage(q);
   if (!M) return frame('Cash & bank', '<div class="alert b">The cash book and bank books come with the next data email from the updated AM — tap ⟳ after it arrives.</div>', '#/money');
   const tab = q.tab === 'bank' && M.banks.length ? 'bank' : 'cash';
   // the account asked for, else the busiest one (most entries this year)
@@ -1066,7 +1068,7 @@ function moneyPage(q) {
   const extra = `&tab=${tab}${acct ? '&a=' + acct.id : ''}${month ? '&span=month' : ''}`;
   const bal0 = b => b.open + sum(b.rows.filter(r => r[0] <= to), r => r[3]);
   const ent = n => `${n} ${n === 1 ? 'entry' : 'entries'}`;
-  frame('Cash & bank', `${tabsHtml([['cash', '💵 Cash'], ['bank', '🏦 Bank'], ['chq', '🧾 Cheques']], tab)}
+  frame('Cash & bank', `${tabsHtml(MONEY_TABS, tab)}
     ${tab === 'bank' ? (M.banks.length ? `<div class="chips">${M.banks.map(b => `<a class="chip ${b === acct ? 'on' : ''}" href="#/money?tab=bank&a=${b.id}&day=${day}${month ? '&span=month' : ''}">${esc(b.name)} <span class="muted">${short(bal0(b))}</span></a>`).join('')}</div>` : '<div class="alert b">No bank accounts in AM</div>') : ''}
     ${dayPicker('#/money', day, extra)}
     <div class="chips"><a class="chip ${month ? '' : 'on'}" href="#/money?day=${day}${extra.replace('&span=month', '')}">This day</a><a class="chip ${month ? 'on' : ''}" href="#/money?day=${day}${extra.replace('&span=month', '')}&span=month">Whole month</a></div>
@@ -1084,7 +1086,7 @@ function moneyPage(q) {
 const CHQ_ST = { due: 'Due to deposit', later: 'Post-dated', deposited: 'Deposited', cleared: 'Cleared', returned: 'Returned' };
 function chequePage(q) {
   const d = S.data, all = d.chq;
-  const tabs = tabsHtml([['cash', '💵 Cash'], ['bank', '🏦 Bank'], ['chq', '🧾 Cheques']], 'chq');
+  const tabs = tabsHtml(MONEY_TABS, 'chq');
   if (!all) { frame('Cash & bank', `${tabs}<div class="alert b">Cheques come with the next data email from the updated AM — tap ⟳ after it arrives.</div>`, '#/money'); wireTabs('#/money'); return; }
   const kind = c => (c.s === 'in_hand' ? (c.d <= d.today ? 'due' : 'later') : c.s);
   const g = k => all.filter(c => kind(c) === k);
@@ -1102,6 +1104,39 @@ function chequePage(q) {
   more(L, rows, c => `<div class="row"><span class="m"><b>${esc(c.p)}</b><small style="display:block">Chq ${esc(c.n)} · dated ${dmy(c.d)}${late(c) > 0 ? ` · <b class="red">${late(c)} day${late(c) > 1 ? 's' : ''} waiting</b>` : ''}</small>
     <small style="display:block">${[c.b, c.c].filter(Boolean).map(esc).join(' · ')}${c.by ? `${c.b || c.c ? ' · ' : ''}by ${esc(c.by)}` : ''}${c.r ? ` on ${dmy(c.r)}` : ''}${c.dd ? ` · deposited ${dmy(c.dd)}${c.ac ? ' in ' + esc(c.ac) : ''}` : ''}${c.cd ? ' · cleared ' + dmy(c.cd) : ''}${c.rd ? ` · <span class="red">returned ${dmy(c.rd)}${c.why ? ' — ' + esc(c.why) : ''}</span>` : ''}</small></span>
     <span class="r"><b class="${kind(c) === 'returned' ? 'red' : ''}">${money(c.a)}</b></span></div>`, 50);
+}
+// salesman cash hand-in of the last 30 days (read-only: a wrong one is corrected on the shop PC, Salesman cash
+// hand-in → ✎ Edit): what he collected and spent, expected, counted, short / extra, who received it and when
+const HI_F = { all: 'All', short: 'Short', extra: 'Extra', wait: 'Not received', ed: 'Corrected' };
+function handinPage(q) {
+  const d = S.data, all = d.hi;
+  const tabs = tabsHtml(MONEY_TABS, 'hi');
+  if (!all) { frame('Cash & bank', `${tabs}<div class="alert b">Salesman hand-ins come with the next data email from the updated AM — tap ⟳ after it arrives.</div>`, '#/money'); wireTabs('#/money'); return; }
+  const is = { all: () => true, short: h => h.df != null && h.df <= -1, extra: h => h.df != null && h.df >= 1, wait: h => h.w, ed: h => h.ed };
+  const men = [...new Set(all.map(h => h.s))].sort();
+  const sm = men.includes(q.s) ? q.s : '';
+  const mine = all.filter(h => !sm || h.s === sm);
+  const f = HI_F[q.f] ? q.f : 'all', rows = mine.filter(is[f]);
+  const when = t => (t ? `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}` : '');
+  const g = k => mine.filter(is[k]);
+  const link = (k, v) => `#/money?tab=hi&f=${k === 'f' ? v : f}${(k === 's' ? v : sm) ? '&s=' + encodeURIComponent(k === 's' ? v : sm) : ''}`;
+  frame('Cash & bank', `${tabs}
+    <div class="kpis" style="margin-bottom:8px">${kpi('Short', short(-sum(g('short'), h => h.df)), `${g('short').length} day${g('short').length === 1 ? '' : 's'}`, g('short').length ? 'r' : '')}${kpi('Extra', short(sum(g('extra'), h => h.df)), `${g('extra').length} day${g('extra').length === 1 ? '' : 's'}`, g('extra').length ? 'g' : '')}${kpi('Not received', short(sum(g('wait'), h => h.w)), `${g('wait').length} waiting`, g('wait').length ? 'r' : '')}${kpi('Corrected', g('ed').length, 'after received', 'b')}</div>
+    ${men.length > 1 ? `<div class="chips"><a class="chip ${sm ? '' : 'on'}" href="${link('s', '')}">All salesmen</a>${men.map(m => `<a class="chip ${sm === m ? 'on' : ''}" href="${link('s', m)}">${esc(m)}</a>`).join('')}</div>` : ''}
+    <div class="chips">${Object.entries(HI_F).map(([k, l]) => `<a class="chip ${f === k ? 'on' : ''}" href="${link('f', k)}">${l} <span class="muted">${g(k).length}</span></a>`).join('')}</div>
+    <div class="card"><h3><span>Last 30 days</span><span>newest first</span></h3><div class="list" data-list></div></div>
+    <div class="muted small" style="margin:4px 2px 12px">To correct a hand-in: shop PC → Salesman cash hand-in → ✎ Edit. Short / extra are explained on Cash → Short / Extra.</div>`, '#/money');
+  wireTabs('#/money');
+  const L = $('[data-list]');
+  if (!rows.length) { L.innerHTML = '<div class="muted">No hand-ins</div>'; return; }
+  more(L, rows, h => {
+    const diff = h.df == null ? '' : Math.abs(h.df) < 1 ? '<small class="green" style="display:block">tallies ✔</small>' : `<small class="${h.df < 0 ? 'red' : 'green'}" style="display:block"><b>${h.df < 0 ? 'short' : 'extra'} ${money(Math.abs(h.df))}</b></small>`;
+    return `<div class="row"><span class="m"><b>${esc(h.s)}</b> <span class="muted">${dmy(h.d)}</span>
+      ${h.at ? `<small style="display:block">Receipts ${money(h.r)} (${h.n})${h.x ? ` − spent ${money(h.x)}` : ''}${h.ch ? ` + change back ${money(h.ch)}` : ''} = expected <b>${money(h.e)}</b></small>
+      <small style="display:block">Received by ${esc(h.by || '?')} · ${when(h.at)}${h.ed ? ` · <b class="amber">✎ corrected${h.ed > 1 ? ' ' + h.ed + '×' : ''}</b>` : ''}</small>` : ''}
+      ${h.w ? `<small class="red" style="display:block">⏳ ${money(h.w)} handed in, not received yet</small>` : ''}</span>
+      <span class="r">${h.c != null ? `<b>${money(h.c)}</b><small class="muted" style="display:block">counted</small>${diff}` : h.at ? '<small class="muted">not counted</small>' : '<b class="red">waiting</b>'}</span></div>`;
+  }, 50);
 }
 // red flags from AM (owner): read-only here — they are explained on the shop PC (Cash → Red flags)
 function flagsPage(q) {
