@@ -482,10 +482,19 @@ function parties(q) {
   draw();
 }
 function dueMessage(p, bills) {
-  const total = sum(bills, b => b.b);
+  const total = sum(bills, b => b.b), got = (S.data.amw || []).filter(x => x.p === p.id && !x.nr);
   return [`Dear *${p.name}*,`, '', `Your outstanding with us as on ${dmy(S.data.today)}:`, '',
     bills.map((b, i) => [`*${i + 1}) Bill No : ${b.n}*`, `   📅 Date : ${dmy(b.d)}`, `   💰 Bill Amount : ${money(b.a)}`, `   📌 Pending : *${money(b.b)}*`, `   ⏳ Age : ${b.age} days`].join('\n')).join('\n\n'),
+    ...(got.length ? ['', '✅ *Your payment received (already reduced above):*', ...got.map(x => `   ${money(x.a)} · ${dmy(x.d)}${x.h === 'cash' ? (x.n ? ' · R.No. ' + x.n : ' · Cash') : ' · ' + x.h}`)] : []),
     '', '━━━━━━━━━━━━', `*Total Due : ${money(total)}*`, '', 'Kindly arrange the payment. Please ignore if already paid.', `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
+}
+// received in AM, not in FAWin yet: already taken off the dues (cheques and very old entries are only shown)
+const amTag = v => (v ? `<small class="amber" style="display:block">⏳ ${money(v)} not in FAWin</small>` : '');
+function waitingCard(list) {
+  if (!list.length) return '';
+  const c = list.filter(x => !x.nr), late = c.filter(x => x.dy > 5).length, nr = list.length - c.length;
+  return `<details class="card"><summary><b>⏳ ${c.length ? `${money(sum(c, x => x.a))} received, not in FAWin yet` : 'Not taken off the dues'}</b> <span class="muted">${c.length ? `${c.length} receipt${c.length === 1 ? '' : 's'} · already reduced` : ''}${late ? ` · <span class="red">${late} older than 5 days</span>` : ''}${nr ? ` · ${nr} not reduced` : ''}</span></summary>
+    ${list.map(x => `<a class="row" href="#/party/${x.p}"><span class="m"><b>${esc(S.idx.p.get(x.p)?.name || '')}</b><small>${x.h === 'cash' && x.n ? 'R.No. ' + esc(x.n) : esc(x.h) + (x.n ? ' ' + esc(x.n) : '')} · ${dmy(x.d)}${x.by ? ' · ' + esc(x.by) : ''}${x.nr === 'cheque' ? ' · <span class="amber">not reduced: cheque not cleared</span>' : x.nr ? ` · <span class="red">not reduced: ${x.dy} days old, check in FAWin</span>` : x.dy > 5 ? ` · <span class="red">${x.dy} days</span>` : ''}</small></span><span class="r">${money(x.a)}</span></a>`).join('')}</details>`;
 }
 const waLink = (p, text) => `https://wa.me/${p.wa || ''}?text=${encodeURIComponent(text)}`;
 // last paid: [date, amount, how, who, 1 = entered in AM, not in FAWin yet] — FAWin receipts and AM entries together
@@ -501,7 +510,7 @@ function party(id, q) {
   frame(p.name, `<div class="card"><div class="big">${esc(p.name)}</div><div class="muted">${esc([p.code, p.track, p.city].filter(Boolean).join(' · '))}</div>
       <div style="margin:6px 0">${p.mobile ? `📞 <a href="tel:${esc(p.mobile)}">${esc(p.mobile)}</a>` : '<span class="muted">no phone</span>'}${p.gstin ? ` · GSTIN ${esc(p.gstin)}` : ''}${p.cd ? ` · ${p.cd} days credit` : ''}${p.cl ? ` · limit ${short(p.cl)}` : ''}</div>
       <div>${p.abc ? `<span class="tag b">Sales ${esc(p.abc)}</span> ` : ''}${p.pc ? `<span class="tag ${p.pc === 'Risky' ? 'r' : p.pc === 'Slow' ? 'a' : 'g'}">${esc(p.pc)} payer</span> ` : ''}${p.lb ? `<span class="tag">last bill ${dmy(p.lb)}</span> ` : ''}${p.lp ? lastPaidTag(p.lp) : p.lr ? `<span class="tag">last payment ${dmy(p.lr)}</span>` : ''}</div>
-      <div class="kpis" style="margin-top:8px">${kpi('Due (sales bills)', money(p.due), `${open.length} bills`, 'r')}${p.pay > 0.5 || openP.length ? kpi('Purchase bills open', money(p.pay), `${openP.length} bills`, 'a') : ''}</div>
+      <div class="kpis" style="margin-top:8px">${kpi('Due (sales bills)', money(p.due), p.am ? `⏳ ${money(p.am)} received, not in FAWin yet` : `${open.length} bills`, 'r')}${p.pay > 0.5 || openP.length ? kpi('Purchase bills open', money(p.pay), `${openP.length} bills`, 'a') : ''}</div>
       ${open.length ? `<div class="actions" style="margin-top:8px"><a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p, dueMessage(p, open)))}">📲 Send due list on WhatsApp</a>${p.wa ? '' : '<span class="muted small">no WhatsApp number in the ERP: WhatsApp will ask whom to send to</span>'}</div>` : ''}</div>
     <div class="tabs">${[['due', 'Due bills'], ['ledger', 'Ledger'], ['bills', 'Bills'], ['prod', 'Products'], ['rec', 'Payments'], ...(p.s || openP.length ? [['pur', 'Purchases']] : [])].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="card" data-body></div>`, '#/parties');
   document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => { location.hash = `#/party/${p.id}?tab=${b.dataset.tab}`; }));
@@ -533,7 +542,7 @@ const user = u => (u ? S.data.users?.[u] || `User ${u}` : '');
 function billTable(rows, title) {
   if (!rows.length) return `<div class="muted">${esc(title)}: none</div>`;
   return `<h3>${esc(title)}</h3><div class="tw"><table><thead><tr><th>Date</th><th>Bill</th><th class="n">Amount</th><th class="n">Pending</th><th class="n">Age</th></tr></thead><tbody>
-    ${rows.map(b => `<tr><td>${dmy(b.d)}</td><td>${esc(b.n)}</td><td class="n">${money(b.a)}</td><td class="n"><b>${money(b.b)}</b></td><td class="n ${b.age > 90 ? 'red' : b.age > 60 ? 'amber' : ''}">${b.age} d</td></tr>`).join('')}</tbody>
+    ${rows.map(b => `<tr><td>${dmy(b.d)}</td><td>${esc(b.n)}</td><td class="n">${money(b.a)}</td><td class="n"><b>${money(b.b)}</b>${amTag(b.am)}</td><td class="n ${b.age > 90 ? 'red' : b.age > 60 ? 'amber' : ''}">${b.age} d</td></tr>`).join('')}</tbody>
     <tfoot><tr><td></td><td>${rows.length} bills</td><td></td><td class="n">${money(sum(rows, b => b.b))}</td><td></td></tr></tfoot></table></div>`;
 }
 const AGES = { '': [0, 1e9], '0-30': [0, 30], '31-60': [31, 60], '61-90': [61, 90], '90+': [91, 1e9] };
@@ -546,6 +555,7 @@ function due(q) {
       <input data-min inputmode="numeric" placeholder="Min ₹" value="${esc(q.min || '')}"><input data-q placeholder="Party" value="${esc(q.q || '')}"></div>
     <label class="muted small" style="display:block;margin-bottom:8px"><input type="checkbox" data-pur ${purch ? 'checked' : ''}> Show purchase bills too (parties we also buy from, as in FAWin's due list)</label>
     ${q.track ? '' : `<details class="card"><summary><b>Track-wise totals</b> <span class="muted">tap a track</span></summary>${trackTable(false)}</details>`}
+    ${waitingCard((d.amw || []).filter(x => !q.track || I.p.get(x.p)?.track === q.track))}
     <div class="filters"><select data-sort><option value="due">Highest due first</option><option value="old">Oldest bill first</option><option value="name">Name A–Z</option></select></div>
     <div class="card"><h3><span data-count></span><span data-total></span></h3><div class="list" data-list></div></div>`, '#/due');
   const draw = () => {
@@ -566,7 +576,7 @@ function due(q) {
     rows.sort(so === 'old' ? (a, b) => b.oldest - a.oldest : so === 'name' ? (a, b) => a.p.name.localeCompare(b.p.name) : (a, b) => b.total - a.total);
     $('[data-count]').textContent = `${rows.length} parties`; $('[data-total]').textContent = short(sum(rows, r => r.total));
     more($('[data-list]'), rows, r => `<div class="row"><a class="m" href="#/party/${r.p.id}"><b>${esc(r.p.name)}</b><small>${esc([r.p.track, r.p.city].filter(Boolean).join(' · '))} · ${r.sales.length} bills · oldest <span class="${r.oldest > 90 ? 'red' : ''}">${r.oldest} d</span>${r.purs.length ? ` · <span class="amber">purchase ${short(r.ptotal)} (${r.purs.length})</span>` : ''}</small></a>
-      <span class="r"><b class="red">${short(r.total)}</b><div>${r.sales.length ? `<a target="_blank" rel="noopener" href="${esc(waLink(r.p, dueMessage(r.p, r.sales)))}">📲 WhatsApp</a>` : ''}</div></span></div>`);
+      <span class="r"><b class="red">${short(r.total)}</b>${amTag(r.p.am)}<div>${r.sales.length ? `<a target="_blank" rel="noopener" href="${esc(waLink(r.p, dueMessage(r.p, r.sales)))}">📲 WhatsApp</a>` : ''}</div></span></div>`);
     history.replaceState(null, '', '#/due?' + new URLSearchParams(Object.entries({ track: t, age: $('[data-a]').value, min: $('[data-min]').value, q: $('[data-q]').value }).filter(([, v]) => v)).toString());
   };
   for (const sel of ['[data-t]', '[data-a]', '[data-pur]', '[data-sort]']) $(sel).onchange = draw;
@@ -1080,7 +1090,7 @@ function moneyPage(q) {
   $('[data-day]').onchange = e => { location.hash = `#/money?day=${e.target.value}${extra}`; };
   const L = $('[data-list]');
   if (!lines.length) { L.innerHTML = '<div class="muted">No entries</div>'; return; }
-  more(L, lines, ({ r, bal: b }) => `<div class="row"><span class="m"><b>${esc(r[1])}</b><small>${month ? dmy(r[0]) + ' · ' : ''}${esc(r[2] || '')}${r[4] === 'F' ? ' · <span class="muted">FAWin</span>' : ''}</small></span><span class="r"><b class="${r[3] < 0 ? 'red' : 'green'}">${r[3] < 0 ? '−' : '+'}${money(Math.abs(r[3]))}</b><small class="muted" style="display:block">bal ${short(b)}</small></span></div>`, 50);
+  more(L, lines, ({ r, bal: b }) => `<div class="row"><span class="m"><b>${esc(r[1])}</b><small>${month ? dmy(r[0]) + ' · ' : ''}${esc(r[2] || '')}${r[4] === 'F' ? ' · <span class="muted">FAWin</span>' : ''}${r[5] ? ` <span class="${r[5].slice(0, 10) !== r[0] ? 'amber' : 'muted'}" style="white-space:nowrap">(entered ${r[5].slice(8, 10)}/${r[5].slice(5, 7)} ${r[5].slice(11, 16)})</span>` : ''}</small></span><span class="r"><b class="${r[3] < 0 ? 'red' : 'green'}">${r[3] < 0 ? '−' : '+'}${money(Math.abs(r[3]))}</b><small class="muted" style="display:block">bal ${short(b)}</small></span></div>`, 50);
 }
 // cheque register from AM: in hand (due to deposit / post-dated), deposited, cleared and returned (last 60 days)
 const CHQ_ST = { due: 'Due to deposit', later: 'Post-dated', deposited: 'Deposited', cleared: 'Cleared', returned: 'Returned' };
@@ -1131,7 +1141,7 @@ function handinPage(q) {
   if (!rows.length) { L.innerHTML = '<div class="muted">No hand-ins</div>'; return; }
   more(L, rows, h => {
     const diff = h.df == null ? '' : Math.abs(h.df) < 1 ? '<small class="green" style="display:block">tallies ✔</small>' : `<small class="${h.df < 0 ? 'red' : 'amber'}" style="display:block"><b>${h.df < 0 ? 'short' : 'extra'} ${money(Math.abs(h.df))}</b></small>`;
-    return `<div class="row"><span class="m"><b>${esc(h.s)}</b> <span class="muted">${dmy(h.d)}</span>
+    return `<div class="row"><span class="m"><b>${esc(h.s)}</b> <span class="muted">${h.tr ? `🧭 ${esc(h.tr)} · ` : ''}${dmy(h.d)}</span>
       ${h.at ? `<small style="display:block">Receipts ${money(h.r)} (${h.n})${h.x ? ` − spent ${money(h.x)}` : ''}${h.ch ? ` + change back ${money(h.ch)}` : ''} = expected <b>${money(h.e)}</b></small>
       <small style="display:block">Received by ${esc(h.by || '?')} · ${when(h.at)}${h.ed ? ` · <b class="amber">✎ corrected${h.ed > 1 ? ' ' + h.ed + '×' : ''}</b>` : ''}</small>` : ''}
       ${h.wn ? `<small class="red" style="display:block">⏳ Not received yet: ${[h.w ? `cash ${money(h.w)}` : '', h.wx ? `spent ${money(h.wx)}` : ''].filter(Boolean).join(' · ')} (${h.wn} entr${h.wn === 1 ? 'y' : 'ies'})</small>` : ''}</span>
