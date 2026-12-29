@@ -483,10 +483,11 @@ function parties(q) {
 }
 function dueMessage(p, bills) {
   const total = sum(bills, b => b.b), got = (S.data.amw || []).filter(x => x.p === p.id && !x.nr);
-  return [`Dear *${p.name}*,`, '', `Your outstanding with us as on ${dmy(S.data.today)}:`, '',
-    bills.map((b, i) => [`*${i + 1}) Bill No : ${b.n}*`, `   📅 Date : ${dmy(b.d)}`, `   💰 Bill Amount : ${money(b.a)}`, `   📌 Pending : *${money(b.b)}*`, `   ⏳ Age : ${b.age} days`].join('\n')).join('\n\n'),
-    ...(got.length ? ['', '✅ *Your payment received (already reduced above):*', ...got.map(x => `   ${money(x.a)} · ${dmy(x.d)}${x.h === 'cash' ? (x.n ? ' · R.No. ' + x.n : ' · Cash') : ' · ' + x.h}`)] : []),
-    '', '━━━━━━━━━━━━', `*Total Due : ${money(total)}*`, '', 'Kindly arrange the payment. Please ignore if already paid.', `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
+  return [`🙏 नमस्ते *${p.name}*,`, '', `${dmy(S.data.today)} तक आपके बकाया बिलों की जानकारी:`, '',
+    bills.map((b, i) => [`*${i + 1}) Bill No : ${b.n}*`, `   📅 Date : ${dmy(b.d)}`, `   💰 Bill Amount : ${money(b.a)}`, `   📌 Pending : *${money(b.b)}*`, `   ⏳ Age : ${b.age} दिन`].join('\n')).join('\n\n'),
+    ...(got.length ? ['', '✅ *आपका पेमेंट मिल गया (ऊपर घटा दिया है):*', ...got.map(x => `   ${money(x.a)} · ${dmy(x.d)}${x.h === 'cash' ? (x.n ? ' · R.No. ' + x.n : ' · Cash') : ' · ' + x.h}`)] : []),
+    '', '━━━━━━━━━━━━', `📊 कुल बकाया : *${money(total)}*`, '', 'कृपया पेमेंट जल्द करें। अगर आप पेमेंट कर चुके हैं, तो इस मैसेज को इग्नोर करें।', '',
+    'ℹ️ अगर किसी बिल या राशि में कोई फर्क लगे, तो कृपया इसी मैसेज पर रिप्लाई करें या हमसे संपर्क करें।', '', 'धन्यवाद,', `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
 }
 // received in AM, not in FAWin yet: already taken off the dues (cheques and very old entries are only shown)
 const amTag = v => (v ? `<small class="amber" style="display:block">⏳ ${money(v)} not in FAWin</small>` : '');
