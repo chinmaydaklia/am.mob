@@ -1090,7 +1090,7 @@ function moneyPage(q) {
   $('[data-day]').onchange = e => { location.hash = `#/money?day=${e.target.value}${extra}`; };
   const L = $('[data-list]');
   if (!lines.length) { L.innerHTML = '<div class="muted">No entries</div>'; return; }
-  more(L, lines, ({ r, bal: b }) => `<div class="row"><span class="m"><b>${esc(r[1])}</b><small>${month ? dmy(r[0]) + ' · ' : ''}${esc(r[2] || '')}${r[4] === 'F' ? ' · <span class="muted">FAWin</span>' : ''}${r[5] ? ` <span class="${r[5].slice(0, 10) !== r[0] ? 'amber' : 'muted'}" style="white-space:nowrap">(entered ${r[5].slice(8, 10)}/${r[5].slice(5, 7)} ${r[5].slice(11, 16)})</span>` : ''}</small></span><span class="r"><b class="${r[3] < 0 ? 'red' : 'green'}">${r[3] < 0 ? '−' : '+'}${money(Math.abs(r[3]))}</b><small class="muted" style="display:block">bal ${short(b)}</small></span></div>`, 50);
+  more(L, lines, ({ r, bal: b }) => `<div class="row"><span class="m"><b>${esc(r[1])}</b><small>${month ? dmy(r[0]) + ' · ' : ''}${esc(r[2] || '')}${r[4] === 'F' ? ' · <span class="muted">FAWin</span>' : ''}${r[5] ? ` <span class="amber" style="white-space:nowrap">(${r[6] ? 'FAWin late, found' : 'entered'} ${r[5].slice(8, 10)}/${r[5].slice(5, 7)}${r[6] ? '' : ' ' + r[5].slice(11, 16)})</span>` : ''}</small></span><span class="r"><b class="${r[3] < 0 ? 'red' : 'green'}">${r[3] < 0 ? '−' : '+'}${money(Math.abs(r[3]))}</b><small class="muted" style="display:block">bal ${short(b)}</small></span></div>`, 50);
 }
 // cheque register from AM: in hand (due to deposit / post-dated), deposited, cleared and returned (last 60 days)
 const CHQ_ST = { due: 'Due to deposit', later: 'Post-dated', deposited: 'Deposited', cleared: 'Cleared', returned: 'Returned' };
