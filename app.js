@@ -481,13 +481,20 @@ function parties(q) {
   $('[data-q]').oninput = draw; $('[data-t]').onchange = draw; $('[data-k]').onchange = draw;
   draw();
 }
+// language of the due list message: always Hindi, English with one tap until another page is opened
+let dueEn = false;
+const dueLang = () => (dueEn ? 'en' : 'hi');
+const langChips = () => `<div class="chips" style="margin:6px 0"><span class="muted small" style="align-self:center">Message:</span>${[['hi', 'हिंदी'], ['en', 'English']].map(([k, l]) => `<button type="button" class="chip ${dueLang() === k ? 'on' : ''}" data-lang="${k}">${l}</button>`).join('')}</div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== dueLang()) { dueEn = b.dataset.lang === 'en'; route(); } });
+window.addEventListener('hashchange', () => { dueEn = false; });
 function dueMessage(p, bills) {
-  const total = sum(bills, b => b.b), got = (S.data.amw || []).filter(x => x.p === p.id && !x.nr);
-  return [`🙏 नमस्ते *${p.name}*,`, '', `${dmy(S.data.today)} तक आपके बकाया बिलों की जानकारी:`, '',
-    bills.map((b, i) => [`*${i + 1}) Bill No : ${b.n}*`, `   📅 Date : ${dmy(b.d)}`, `   💰 Bill Amount : ${money(b.a)}`, `   📌 Pending : *${money(b.b)}*`, `   ⏳ Age : ${b.age} दिन`].join('\n')).join('\n\n'),
-    ...(got.length ? ['', '✅ *आपका पेमेंट मिल गया (ऊपर घटा दिया है):*', ...got.map(x => `   ${money(x.a)} · ${dmy(x.d)}${x.h === 'cash' ? (x.n ? ' · R.No. ' + x.n : ' · Cash') : ' · ' + x.h}`)] : []),
-    '', '━━━━━━━━━━━━', `📊 कुल बकाया : *${money(total)}*`, '', 'कृपया पेमेंट जल्द करें। अगर आप पेमेंट कर चुके हैं, तो इस मैसेज को इग्नोर करें।', '',
-    'ℹ️ अगर किसी बिल या राशि में कोई फर्क लगे, तो कृपया इसी मैसेज पर रिप्लाई करें या हमसे संपर्क करें।', '', 'धन्यवाद,', `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
+  const en = dueLang() === 'en', total = sum(bills, b => b.b), got = (S.data.amw || []).filter(x => x.p === p.id && !x.nr);
+  return [...(en ? [`Dear *${p.name}*,`, '', `Your outstanding with us as on ${dmy(S.data.today)}:`] : [`🙏 नमस्ते *${p.name}*,`, '', `${dmy(S.data.today)} तक आपके बकाया बिलों की जानकारी:`]), '',
+    bills.map((b, i) => [`*${i + 1}) Bill No : ${b.n}*`, `   📅 Date : ${dmy(b.d)}`, `   💰 Bill Amount : ${money(b.a)}`, `   📌 Pending : *${money(b.b)}*`, `   ⏳ Age : ${b.age} ${en ? 'days' : 'दिन'}`].join('\n')).join('\n\n'),
+    ...(got.length ? ['', `✅ *${en ? 'Your payment received (already reduced above)' : 'आपका पेमेंट मिल गया (ऊपर घटा दिया है)'}:*`, ...got.map(x => `   ${money(x.a)} · ${dmy(x.d)}${x.h === 'cash' ? (x.n ? ' · R.No. ' + x.n : ' · Cash') : ' · ' + x.h}`)] : []),
+    '', '━━━━━━━━━━━━', ...(en ? [`*Total Due : ${money(total)}*`, '', 'Kindly arrange the payment. Please ignore if already paid.']
+      : [`📊 कुल बकाया : *${money(total)}*`, '', 'कृपया पेमेंट जल्द करें। अगर आप पेमेंट कर चुके हैं, तो इस मैसेज को इग्नोर करें।', '',
+        'ℹ️ अगर किसी बिल या राशि में कोई फर्क लगे, तो कृपया इसी मैसेज पर रिप्लाई करें या हमसे संपर्क करें।', '', 'धन्यवाद,']), `*${S.data.company || 'Arihant Medicos'}*`].join('\n');
 }
 // received in AM, not in FAWin yet: already taken off the dues (cheques and very old entries are only shown)
 const amTag = v => (v ? `<small class="amber" style="display:block">⏳ ${money(v)} not in FAWin</small>` : '');
@@ -512,7 +519,7 @@ function party(id, q) {
       <div style="margin:6px 0">${p.mobile ? `📞 <a href="tel:${esc(p.mobile)}">${esc(p.mobile)}</a>` : '<span class="muted">no phone</span>'}${p.gstin ? ` · GSTIN ${esc(p.gstin)}` : ''}${p.cd ? ` · ${p.cd} days credit` : ''}${p.cl ? ` · limit ${short(p.cl)}` : ''}</div>
       <div>${p.abc ? `<span class="tag b">Sales ${esc(p.abc)}</span> ` : ''}${p.pc ? `<span class="tag ${p.pc === 'Risky' ? 'r' : p.pc === 'Slow' ? 'a' : 'g'}">${esc(p.pc)} payer</span> ` : ''}${p.lb ? `<span class="tag">last bill ${dmy(p.lb)}</span> ` : ''}${p.lp ? lastPaidTag(p.lp) : p.lr ? `<span class="tag">last payment ${dmy(p.lr)}</span>` : ''}</div>
       <div class="kpis" style="margin-top:8px">${kpi('Due (sales bills)', money(p.due), p.am ? `⏳ ${money(p.am)} received, not in FAWin yet` : `${open.length} bills`, 'r')}${p.pay > 0.5 || openP.length ? kpi('Purchase bills open', money(p.pay), `${openP.length} bills`, 'a') : ''}</div>
-      ${open.length ? `<div class="actions" style="margin-top:8px"><a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p, dueMessage(p, open)))}">📲 Send due list on WhatsApp</a>${p.wa ? '' : '<span class="muted small">no WhatsApp number in the ERP: WhatsApp will ask whom to send to</span>'}</div>` : ''}</div>
+      ${open.length ? langChips() + `<div class="actions" style="margin-top:8px"><a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p, dueMessage(p, open)))}">📲 Send due list on WhatsApp</a>${p.wa ? '' : '<span class="muted small">no WhatsApp number in the ERP: WhatsApp will ask whom to send to</span>'}</div>` : ''}</div>
     <div class="tabs">${[['due', 'Due bills'], ['ledger', 'Ledger'], ['bills', 'Bills'], ['prod', 'Products'], ['rec', 'Payments'], ...(p.s || openP.length ? [['pur', 'Purchases']] : [])].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="card" data-body></div>`, '#/parties');
   document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => { location.hash = `#/party/${p.id}?tab=${b.dataset.tab}`; }));
   const body = $('[data-body]');
@@ -558,7 +565,7 @@ function due(q) {
     ${q.track ? '' : `<details class="card"><summary><b>Track-wise totals</b> <span class="muted">tap a track</span></summary>${trackTable(false)}</details>`}
     ${waitingCard((d.amw || []).filter(x => !q.track || I.p.get(x.p)?.track === q.track))}
     <div class="filters"><select data-sort><option value="due">Highest due first</option><option value="old">Oldest bill first</option><option value="name">Name A–Z</option></select></div>
-    <div class="card"><h3><span data-count></span><span data-total></span></h3><div class="list" data-list></div></div>`, '#/due');
+    ${langChips()}<div class="card"><h3><span data-count></span><span data-total></span></h3><div class="list" data-list></div></div>`, '#/due');
   const draw = () => {
     const t = $('[data-t]').value, age = AGES[$('[data-a]').value], min = Number($('[data-min]').value) || 0, s = $('[data-q]').value.trim().toLowerCase(), pp = $('[data-pur]').checked;
     ls.set(LS.purch, pp ? '1' : '0');
@@ -789,7 +796,7 @@ function collect(q) {
   const tr = [...new Set(rows.map(r => r.p.track).filter(Boolean))].sort();
   frame('Collection', `${tabsHtml(T, tab)}<div class="chips">${[15, 30, 45, 60, 90].map(x => `<a class="chip ${gap === x ? 'on' : ''}" href="#/collect?tab=follow&gap=${x}${q.track ? '&track=' + encodeURIComponent(q.track) : ''}">No payment ${x}+ days</a>`).join('')}</div>
     <div class="filters"><select data-t><option value="">All tracks</option>${tr.map(t => `<option ${q.track === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-    <div class="card"><h3 data-h></h3><div class="list" data-list></div></div>`, '#/collect');
+    ${langChips()}<div class="card"><h3 data-h></h3><div class="list" data-list></div></div>`, '#/collect');
   wireTabs('#/collect');
   const draw = () => {
     const t = $('[data-t]').value, list = rows.filter(r => !t || r.p.track === t);
